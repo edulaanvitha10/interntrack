@@ -26,6 +26,12 @@ function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
+  const [resetToken, setResetToken] = useState(
+    new URLSearchParams(window.location.search).get("resetToken") || ""
+  );
+  const [resetNewPassword, setResetNewPassword] = useState("");
+  const [resetConfirmPassword, setResetConfirmPassword] = useState("");
+
   const [editName, setEditName] = useState("");
   const [editTargetRole, setEditTargetRole] = useState("");
   const [editSkills, setEditSkills] = useState("");
@@ -206,6 +212,74 @@ function App() {
       setUser(loginData.user);
       setName("");
       setPassword("");
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  // FORGOT PASSWORD - SEND RESET LINK
+  const handleForgotPassword = async (e) => {
+    e.preventDefault();
+    setError("");
+
+    try {
+      const response = await fetch(`${API}/auth/forgot-password`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ email })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to send reset link");
+      }
+
+      showNotice(data.message || "Password reset link sent to your email!");
+      setAuthMode("login");
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  // RESET PASSWORD USING TOKEN
+  const handleResetPassword = async (e) => {
+    e.preventDefault();
+    setError("");
+
+    if (resetNewPassword.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
+
+    if (resetNewPassword !== resetConfirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+
+    try {
+      const response = await fetch(`${API}/auth/reset-password/${resetToken}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ newPassword: resetNewPassword })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to reset password");
+      }
+
+      showNotice(data.message || "Password reset successful! Please log in.");
+      setResetToken("");
+      setResetNewPassword("");
+      setResetConfirmPassword("");
+      window.history.replaceState({}, document.title, window.location.pathname);
+      setAuthMode("login");
     } catch (err) {
       setError(err.message);
     }
@@ -674,19 +748,80 @@ function App() {
     { name: "Profile", icon: "◉" }
   ];
 
-  // LOGIN / REGISTER PAGE
+  // LOGIN / REGISTER / FORGOT / RESET PASSWORD PAGE
   if (!token) {
+    // 1. Reset Password screen (when opened from the email link ?resetToken=...)
+    if (resetToken) {
+      return (
+        <div className="login-container">
+          <form onSubmit={handleResetPassword} className="login-card">
+            <h1>InternTrack</h1>
+            <p>Set your new password.</p>
+
+            {error && <p className="error">{error}</p>}
+            {successMessage && <p className="success-msg">{successMessage}</p>}
+
+            <input
+              type="password"
+              placeholder="New Password (min 8 characters)"
+              value={resetNewPassword}
+              onChange={(e) => setResetNewPassword(e.target.value)}
+              required
+            />
+
+            <input
+              type="password"
+              placeholder="Confirm New Password"
+              value={resetConfirmPassword}
+              onChange={(e) => setResetConfirmPassword(e.target.value)}
+              required
+            />
+
+            <button type="submit">Reset Password</button>
+
+            <p className="auth-switch">
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  setResetToken("");
+                  window.history.replaceState(
+                    {},
+                    document.title,
+                    window.location.pathname
+                  );
+                  setAuthMode("login");
+                  setError("");
+                }}
+              >
+                Back to Login
+              </button>
+            </p>
+          </form>
+        </div>
+      );
+    }
+
+    // 2. Login / Register / Forgot Password screen
     return (
       <div className="login-container">
         <form
-          onSubmit={authMode === "login" ? handleLogin : handleRegister}
+          onSubmit={
+            authMode === "login"
+              ? handleLogin
+              : authMode === "register"
+              ? handleRegister
+              : handleForgotPassword
+          }
           className="login-card"
         >
           <h1>InternTrack</h1>
           <p>
             {authMode === "login"
               ? "Track your internship journey."
-              : "Create your InternTrack account."}
+              : authMode === "register"
+              ? "Create your InternTrack account."
+              : "Enter your email to receive a reset link."}
           </p>
 
           {error && <p className="error">{error}</p>}
@@ -710,20 +845,44 @@ function App() {
             required
           />
 
-          <input
-            type="password"
-            placeholder={
-              authMode === "register"
-                ? "Password (min 8 characters)"
-                : "Password"
-            }
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
+          {authMode !== "forgot" && (
+            <input
+              type="password"
+              placeholder={
+                authMode === "register"
+                  ? "Password (min 8 characters)"
+                  : "Password"
+              }
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          )}
+
+          {authMode === "login" && (
+            <p
+              className="auth-switch"
+              style={{ textAlign: "right", marginTop: "-6px" }}
+            >
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  setAuthMode("forgot");
+                  setError("");
+                }}
+              >
+                Forgot password?
+              </button>
+            </p>
+          )}
 
           <button type="submit">
-            {authMode === "login" ? "Login" : "Create Account"}
+            {authMode === "login"
+              ? "Login"
+              : authMode === "register"
+              ? "Create Account"
+              : "Send Reset Link"}
           </button>
 
           <p className="auth-switch">
@@ -743,7 +902,7 @@ function App() {
               </>
             ) : (
               <>
-                Already have an account?{" "}
+                Remember your password?{" "}
                 <button
                   type="button"
                   className="text-button"
