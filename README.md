@@ -43,3 +43,15 @@ interntrack/
     ├── models/             # Mongoose schemas (User, etc.)
     ├── routes/             # auth, internships, applications, opportunities, saved, ai
     └── server.js           # Entry point, CORS & route mounting
+
+##demo
+<img width="1917" height="967" alt="login_page png" src="https://github.com/user-attachments/assets/03027997-6d65-47aa-a4a2-9c1172d8bb4f" />
+<img width="1895" height="960" alt="Find_internships png" src="https://github.com/user-attachments/assets/a1bfcbe3-3195-460d-9c4d-dbf9822e14ca" />
+<img width="1897" height="973" alt="dashboard png" src="https://github.com/user-attachments/assets/1e9e4a60-c9cc-4d45-be93-f6f8bc385be8" />
+<img width="1897" height="967" alt="AI_career png" src="https://github.com/user-attachments/assets/9cd48585-41f0-48fe-95cc-e8c69c8be787" />
+
+
+
+
+
+
