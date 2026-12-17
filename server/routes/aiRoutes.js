@@ -1,5 +1,6 @@
 import express from "express";
 import User from "../models/User.js";
+import Opportunity from "../models/Opportunity.js";
 import authMiddleware from "../middleware/authMiddleware.js";
 
 const router = express.Router();
@@ -43,10 +44,16 @@ const parseSkillList = (str = "") =>
     .map((s) => s.trim())
     .filter(Boolean);
 
-// 1. POST /api/ai/analyze-fit
+// 1. POST /api/ai/analyze-fit (Resume Match Score — preserved)
 router.post("/analyze-fit", async (req, res) => {
   try {
-    const { company = "", role = "", skills = "", description = "" } = req.body;
+    const {
+      company = "",
+      role = "",
+      skills = "",
+      description = "",
+      resumeText = ""
+    } = req.body;
 
     if (!role && !company) {
       return res.status(400).json({
@@ -57,7 +64,7 @@ router.post("/analyze-fit", async (req, res) => {
 
     const user = await User.findById(req.user.userId).select("-password");
     const userSkillsRaw = user?.skills || "";
-    const userResume = user?.resumeText || "";
+    const userResume = resumeText || user?.resumeText || "";
     const targetRole = user?.targetRole || "";
 
     try {
@@ -130,7 +137,7 @@ Internship Details:
         missingSkills: missingSkills.slice(0, 5),
         resumeTips: [
           `Highlight hands-on projects demonstrating ${
-            (missingSkills[0] || jobSkills[0] || role)
+            missingSkills[0] || jobSkills[0] || role
           } near the top of your resume.`,
           `Quantify project outcomes (latency, users, accuracy, or delivery speed) relevant to ${company}.`,
           `Mirror key terms from the ${role} listing in your skills and project bullet points.`
@@ -145,7 +152,7 @@ Internship Details:
   }
 });
 
-// 2. POST /api/ai/cover-letter
+// 2. POST /api/ai/cover-letter (preserved)
 router.post("/cover-letter", async (req, res) => {
   try {
     const {
@@ -195,7 +202,8 @@ Target Internship:
     }
 
     const candidateName = user?.name || "Candidate";
-    const candidateSkills = user?.skills || skills || "modern software development and problem-solving";
+    const candidateSkills =
+      user?.skills || skills || "modern software development and problem-solving";
     const summaryLine =
       user?.resumeText ||
       user?.bio ||
@@ -231,7 +239,7 @@ ${candidateName}${user?.email ? `\n${user.email}` : ""}`;
   }
 });
 
-// 3. POST /api/ai/interview-prep
+// 3. POST /api/ai/interview-prep (preserved + upgraded with HR Qs & suggested answers)
 router.post("/interview-prep", async (req, res) => {
   try {
     const { company = "", role = "", skills = "", notes = "" } = req.body;
@@ -249,7 +257,9 @@ router.post("/interview-prep", async (req, res) => {
       const prompt = `You are a technical interview coach for InternTrack.
 Generate interview preparation material for this internship and return ONLY valid JSON with keys:
 "technicalQuestions" (array of 4 realistic role-specific questions),
+"hrQuestions" (array of 3 HR questions),
 "behavioralQuestions" (array of 3 behavioral/situational questions),
+"suggestedAnswers" (array of 3 concise objects with "question" and "answer"),
 "prepChecklist" (array of 4 concise action items before the interview).
 
 Company: ${company}
@@ -283,10 +293,25 @@ Candidate Skills: ${user?.skills || "Not specified"}`;
           `Design a clean API or component structure for a core feature used by ${company}.`,
           `What testing and version-control practices do you follow before shipping code?`
         ],
+        hrQuestions: [
+          `Tell me about yourself and what sparked your interest in ${role}.`,
+          `What are your strongest technical skills and one area you are actively improving?`,
+          `Where do you see yourself growing during this internship at ${company}?`
+        ],
         behavioralQuestions: [
           `Tell me about a time you had to learn an unfamiliar tool or framework under a tight deadline.`,
           `Describe a technical disagreement with a teammate and how you resolved it.`,
           `Why do you want to intern at ${company} in the ${role} role specifically?`
+        ],
+        suggestedAnswers: [
+          {
+            question: `Why do you want to intern at ${company}?`,
+            answer: `Focus on ${company}'s product impact, connect it to a project you built using ${focusSkill}, and express eagerness to ship production code with mentorship.`
+          },
+          {
+            question: "Tell me about a challenge you overcame.",
+            answer: "Use the STAR method: briefly state the problem, explain the debugging steps you took, highlight the fix, and share the measurable outcome."
+          }
         ],
         prepChecklist: [
           `Review ${company}'s recent product releases, tech blog, and mission.`,
@@ -300,6 +325,239 @@ Candidate Skills: ${user?.skills || "Not specified"}`;
     res.status(500).json({
       success: false,
       message: error.message || "Failed to generate interview prep"
+    });
+  }
+});
+
+// 4. POST /api/ai/resume-analyzer (NEW)
+router.post("/resume-analyzer", async (req, res) => {
+  try {
+    const user = await User.findById(req.user.userId).select("-password");
+    const resumeText = (req.body.resumeText || user?.resumeText || "").trim();
+
+    if (!resumeText) {
+      return res.status(400).json({
+        success: false,
+        message: "Resume text is required for analysis."
+      });
+    }
+
+    try {
+      const prompt = `You are an expert technical recruiter and resume reviewer for InternTrack.
+Analyze the resume text below and return ONLY valid JSON with keys:
+"education" (string or array of strings),
+"skills" (array of strings),
+"projects" (array of strings),
+"experience" (array of strings),
+"strengths" (array of 3-4 concise strings),
+"improvements" (array of 3-4 actionable strings),
+"overallScore" (number 0-100).
+
+Resume Text:
+${resumeText}`;
+
+      const aiText = await callGemini(prompt, true);
+      if (aiText) {
+        const parsed = JSON.parse(aiText);
+        return res.status(200).json({
+          success: true,
+          source: "gemini",
+          analysis: parsed
+        });
+      }
+    } catch (aiErr) {
+      console.error("Gemini resume-analyzer fallback:", aiErr.message);
+    }
+
+    const lines = resumeText
+      .split(/\n+/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const detectedSkills = parseSkillList(user?.skills || "");
+
+    return res.status(200).json({
+      success: true,
+      source: "local-engine",
+      analysis: {
+        education: lines.find((l) => /b\.?tech|b\.?s|university|college|gpa/i.test(l)) || "Add your degree, college, and graduation year.",
+        skills: detectedSkills.length ? detectedSkills : ["Add skills section clearly in your resume"],
+        projects: lines.filter((l) => /project|built|developed|app|platform/i.test(l)).slice(0, 4),
+        experience: lines.filter((l) => /intern|experience|work|developer/i.test(l)).slice(0, 3),
+        strengths: [
+          "Resume text successfully parsed and ready for matching.",
+          "Include measurable results (%, latency, users) to stand out."
+        ],
+        improvements: [
+          "Add a concise Technical Skills section grouped by Languages, Frameworks, and Tools.",
+          "Start every project bullet point with a strong action verb.",
+          "Include live demo and GitHub repository links for top projects."
+        ],
+        overallScore: resumeText.length > 300 ? 74 : 58
+      }
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to analyze resume"
+    });
+  }
+});
+
+// 5. POST /api/ai/recommendations (NEW)
+router.post("/recommendations", async (req, res) => {
+  try {
+    const user = await User.findById(req.user.userId).select("-password");
+    const candidateSkills = req.body.skills || user?.skills || "";
+    const targetRole = req.body.targetRole || user?.targetRole || "Software Intern";
+
+    let opportunities = Array.isArray(req.body.opportunities)
+      ? req.body.opportunities
+      : [];
+
+    if (opportunities.length === 0) {
+      opportunities = await Opportunity.find().sort({ createdAt: -1 }).limit(15);
+    }
+
+    if (opportunities.length === 0) {
+      return res.status(200).json({
+        success: true,
+        source: "local-engine",
+        recommendations: [],
+        message: "No opportunities available yet to recommend from."
+      });
+    }
+
+    const formatted = opportunities.map((o) => ({
+      id: o.id || String(o._id || ""),
+      company: o.company || "",
+      role: o.role || o.title || "",
+      location: o.location || o.city || "Remote",
+      domain: o.domain || o.skills || "",
+      workMode: o.workMode || o.type || "Remote",
+      applyLink: o.applyLink || o.url || ""
+    }));
+
+    try {
+      const prompt = `You are an internship recommender for InternTrack.
+Rank the top 5 best-matching internships for this candidate and return ONLY valid JSON with key "recommendations" containing an array of objects:
+{ "id", "company", "role", "location", "matchScore" (0-100), "reason" (1 concise sentence explaining why it matches) }.
+
+Candidate Target Role: ${targetRole}
+Candidate Skills: ${candidateSkills || "General software development"}
+
+Available Internships:
+${JSON.stringify(formatted.slice(0, 12))}`;
+
+      const aiText = await callGemini(prompt, true);
+      if (aiText) {
+        const parsed = JSON.parse(aiText);
+        return res.status(200).json({
+          success: true,
+          source: "gemini",
+          recommendations: parsed.recommendations || []
+        });
+      }
+    } catch (aiErr) {
+      console.error("Gemini recommendations fallback:", aiErr.message);
+    }
+
+    const skillTokens = parseSkillList(candidateSkills).map((s) => s.toLowerCase());
+    const scored = formatted
+      .map((item) => {
+        const hay = `${item.company} ${item.role} ${item.domain}`.toLowerCase();
+        const hits = skillTokens.filter((s) => hay.includes(s)).length;
+        const matchScore = Math.min(
+          95,
+          Math.max(45, 50 + hits * 12 + (hay.includes(targetRole.toLowerCase()) ? 15 : 0))
+        );
+        return {
+          ...item,
+          matchScore,
+          reason: hits
+            ? `Matches ${hits} of your listed skills for ${item.role}.`
+            : `Relevant ${item.domain || "tech"} opportunity aligned with your target role.`
+        };
+      })
+      .sort((a, b) => b.matchScore - a.matchScore)
+      .slice(0, 5);
+
+    return res.status(200).json({
+      success: true,
+      source: "local-engine",
+      recommendations: scored
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to generate recommendations"
+    });
+  }
+});
+
+// 6. POST /api/ai/skill-gap (NEW)
+router.post("/skill-gap", async (req, res) => {
+  try {
+    const user = await User.findById(req.user.userId).select("-password");
+    const role = req.body.role || user?.targetRole || "Software Engineer Intern";
+    const requiredSkills = req.body.requiredSkills || req.body.skills || "";
+    const candidateSkills = req.body.candidateSkills || user?.skills || "";
+
+    try {
+      const prompt = `You are a career mentor for InternTrack.
+Perform a skill gap analysis for the candidate targeting "${role}".
+Return ONLY valid JSON with keys:
+"role" (string),
+"matchingSkills" (array of strings),
+"missingSkills" (array of strings),
+"learningTopics" (array of 4-6 concise topics),
+"roadmap" (array of 4 objects with "week" and "focus" strings).
+
+Candidate Skills: ${candidateSkills || "Not specified"}
+Target Role Requirements: ${requiredSkills || "Standard internship requirements"}`;
+
+      const aiText = await callGemini(prompt, true);
+      if (aiText) {
+        const parsed = JSON.parse(aiText);
+        return res.status(200).json({
+          success: true,
+          source: "gemini",
+          skillGap: parsed
+        });
+      }
+    } catch (aiErr) {
+      console.error("Gemini skill-gap fallback:", aiErr.message);
+    }
+
+    const reqList = parseSkillList(requiredSkills);
+    const candList = parseSkillList(candidateSkills).map((s) => s.toLowerCase());
+    const matchingSkills = reqList.filter((s) => candList.includes(s.toLowerCase()));
+    const missingSkills = reqList.filter((s) => !candList.includes(s.toLowerCase()));
+
+    return res.status(200).json({
+      success: true,
+      source: "local-engine",
+      skillGap: {
+        role,
+        matchingSkills,
+        missingSkills: missingSkills.length ? missingSkills : ["System Design basics", "Unit Testing", "CI/CD pipelines"],
+        learningTopics: [
+          `Core fundamentals of ${missingSkills[0] || role}`,
+          "REST API design, authentication, and error handling",
+          "Automated testing and Git workflow best practices",
+          "Performance optimization and deployment debugging"
+        ],
+        roadmap: [
+          { week: "Week 1", focus: `Study fundamentals of ${missingSkills[0] || role}.` },
+          { week: "Week 2", focus: "Build a mini-project applying the missing skills." },
+          { week: "Week 3", focus: "Add tests, documentation, and deploy to production." },
+          { week: "Week 4", focus: "Practice role-specific interview questions and refine resume bullets." }
+        ]
+      }
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to perform skill gap analysis"
     });
   }
 });

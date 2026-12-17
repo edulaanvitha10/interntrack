@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 import "./App.css";
+import AnalyticsPanel from "./components/AnalyticsPanel";
+import ResumeAnalyzerPanel from "./components/ResumeAnalyzerPanel";
+import CalendarExportPanel from "./components/CalendarExportPanel";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
@@ -623,12 +626,17 @@ function App() {
   const interviewRate =
     applications.length > 0
       ? Math.round(
-          ((count("Interview") + count("Selected")) / applications.length) * 100
+          ((count("Interview") +
+            count("Interview Scheduled") +
+            count("Selected")) /
+            applications.length) *
+            100
         )
       : 0;
 
   const activeInterviewApp = applications.find(
-    (app) => app.status === "Interview"
+    (app) =>
+      app.status === "Interview" || app.status === "Interview Scheduled"
   );
 
   const filteredApplications = applications.filter((app) => {
@@ -661,6 +669,7 @@ function App() {
     { name: "My Applications", icon: "▤" },
     { name: "Find Internships", icon: "⌕" },
     { name: "Saved Internships", icon: "★" },
+    { name: "AI Career Tools", icon: "✦" },
     { name: "Add Internship", icon: "+" },
     { name: "Profile", icon: "◉" }
   ];
@@ -847,13 +856,18 @@ function App() {
 
               <div className="stat-card">
                 <h3>Interviews</h3>
-                <h2>{count("Interview")}</h2>
+                <h2>{count("Interview") + count("Interview Scheduled")}</h2>
               </div>
 
               <div className="stat-card">
                 <h3>Selected</h3>
                 <h2>{count("Selected")}</h2>
               </div>
+            </section>
+
+            {/* NEW ANALYTICS CHARTS & CONVERSION PANEL */}
+            <section style={{ marginBottom: "24px" }}>
+              <AnalyticsPanel apiUrl={API} token={token} />
             </section>
 
             {/* AI PIPELINE INSIGHTS */}
@@ -888,55 +902,10 @@ function App() {
                     Prep Interview
                   </button>
                 ) : (
-                  <button onClick={() => setActivePage("Find Internships")}>
-                    Discover & Analyze
+                  <button onClick={() => setActivePage("AI Career Tools")}>
+                    Open AI Tools
                   </button>
                 )}
-              </div>
-            </section>
-
-            {/* PIPELINE STAGE ANALYTICS */}
-            <section className="analytics-card">
-              <div className="section-heading">
-                <div>
-                  <h2>Pipeline Breakdown</h2>
-                  <p>Distribution across your internship hiring stages.</p>
-                </div>
-                <span className="analytics-saved-pill">
-                  {savedInternships.length} Saved Roles
-                </span>
-              </div>
-
-              <div className="funnel-bars">
-                {[
-                  { label: "Applied", key: "Applied", cls: "bar-applied" },
-                  { label: "Interview", key: "Interview", cls: "bar-interview" },
-                  { label: "Selected", key: "Selected", cls: "bar-selected" },
-                  { label: "Rejected", key: "Rejected", cls: "bar-rejected" }
-                ].map((stage) => {
-                  const stageCount = count(stage.key);
-                  const pct =
-                    applications.length > 0
-                      ? Math.round((stageCount / applications.length) * 100)
-                      : 0;
-
-                  return (
-                    <div className="funnel-row" key={stage.key}>
-                      <div className="funnel-meta">
-                        <span>{stage.label}</span>
-                        <strong>
-                          {stageCount} ({pct}%)
-                        </strong>
-                      </div>
-                      <div className="funnel-track">
-                        <div
-                          className={`funnel-fill ${stage.cls}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
               </div>
             </section>
 
@@ -973,6 +942,22 @@ function App() {
           </>
         )}
 
+        {/* AI CAREER TOOLS */}
+        {activePage === "AI Career Tools" && (
+          <section className="applications">
+            <div className="section-heading">
+              <div>
+                <h2>AI Resume Analyzer, Skill Gap & Recommendations</h2>
+                <p>
+                  Analyze your resume, identify skill gaps, and get tailored
+                  internship recommendations powered by Gemini.
+                </p>
+              </div>
+            </div>
+            <ResumeAnalyzerPanel apiUrl={API} token={token} />
+          </section>
+        )}
+
         {/* MY APPLICATIONS */}
         {activePage === "My Applications" && (
           <section className="applications">
@@ -981,6 +966,11 @@ function App() {
                 <h2>All Applications ({filteredApplications.length})</h2>
                 <p>Your complete internship application history.</p>
               </div>
+            </div>
+
+            {/* NEW CALENDAR & CSV/PDF EXPORT PANEL */}
+            <div style={{ marginBottom: "20px" }}>
+              <CalendarExportPanel applications={applications} />
             </div>
 
             <div className="app-filter-bar">
@@ -992,20 +982,28 @@ function App() {
               />
 
               <div className="status-tabs">
-                {["All", "Applied", "Interview", "Selected", "Rejected"].map(
-                  (status) => (
-                    <button
-                      key={status}
-                      type="button"
-                      className={`status-tab ${
-                        statusFilter === status ? "active" : ""
-                      }`}
-                      onClick={() => setStatusFilter(status)}
-                    >
-                      {status}
-                    </button>
-                  )
-                )}
+                {[
+                  "All",
+                  "Applied",
+                  "Under Review",
+                  "Shortlisted",
+                  "Interview Scheduled",
+                  "Interview",
+                  "Selected",
+                  "Rejected",
+                  "Withdrawn"
+                ].map((status) => (
+                  <button
+                    key={status}
+                    type="button"
+                    className={`status-tab ${
+                      statusFilter === status ? "active" : ""
+                    }`}
+                    onClick={() => setStatusFilter(status)}
+                  >
+                    {status}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -1033,62 +1031,52 @@ function App() {
         {/* ADD / EDIT INTERNSHIP */}
         {activePage === "Add Internship" && showForm && (
           <form className="application-form" onSubmit={handleSubmit}>
-            <h2>
-              {editingId ? "Edit Application" : "Add New Internship"}
-            </h2>
+            <h2>{editingId ? "Edit Application" : "Add New Internship"}</h2>
 
             <input
               placeholder="Company Name"
               value={form.company}
-              onChange={(e) =>
-                setForm({ ...form, company: e.target.value })
-              }
+              onChange={(e) => setForm({ ...form, company: e.target.value })}
               required
             />
 
             <input
               placeholder="Job Role"
               value={form.role}
-              onChange={(e) =>
-                setForm({ ...form, role: e.target.value })
-              }
+              onChange={(e) => setForm({ ...form, role: e.target.value })}
               required
             />
 
             <input
               placeholder="Location"
               value={form.location}
-              onChange={(e) =>
-                setForm({ ...form, location: e.target.value })
-              }
+              onChange={(e) => setForm({ ...form, location: e.target.value })}
             />
 
             <select
               value={form.status}
-              onChange={(e) =>
-                setForm({ ...form, status: e.target.value })
-              }
+              onChange={(e) => setForm({ ...form, status: e.target.value })}
             >
               <option>Applied</option>
+              <option>Under Review</option>
+              <option>Shortlisted</option>
+              <option>Interview Scheduled</option>
               <option>Interview</option>
               <option>Selected</option>
               <option>Rejected</option>
+              <option>Withdrawn</option>
             </select>
 
             <input
               placeholder="Job Link"
               value={form.jobLink}
-              onChange={(e) =>
-                setForm({ ...form, jobLink: e.target.value })
-              }
+              onChange={(e) => setForm({ ...form, jobLink: e.target.value })}
             />
 
             <textarea
               placeholder="Notes"
               value={form.notes}
-              onChange={(e) =>
-                setForm({ ...form, notes: e.target.value })
-              }
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
             />
 
             <button type="submit">
@@ -1183,7 +1171,8 @@ function App() {
                         <h4>{opportunity.title}</h4>
 
                         <p>
-                          Location: {opportunity.city || "Location not specified"}
+                          Location:{" "}
+                          {opportunity.city || "Location not specified"}
                         </p>
 
                         <p>Type: {opportunity.type || "Internship"}</p>
@@ -1192,9 +1181,7 @@ function App() {
                           Skills: {opportunity.skills || "Skills not specified"}
                         </p>
 
-                        <p>
-                          Posted: {opportunity.posted || "Not specified"}
-                        </p>
+                        <p>Posted: {opportunity.posted || "Not specified"}</p>
 
                         <div className="opportunity-actions">
                           <button
@@ -1283,7 +1270,8 @@ function App() {
                       <h4>{internship.role}</h4>
 
                       <p>
-                        Location: {internship.location || "Location not specified"}
+                        Location:{" "}
+                        {internship.location || "Location not specified"}
                       </p>
 
                       <p>
@@ -1360,16 +1348,13 @@ function App() {
 
             <p>Type: {selectedOpportunity.type || "Internship"}</p>
 
-            <p>
-              Skills: {selectedOpportunity.skills || "Not specified"}
-            </p>
+            <p>Skills: {selectedOpportunity.skills || "Not specified"}</p>
+
+            <p>Posted: {selectedOpportunity.posted || "Not specified"}</p>
 
             <p>
-              Posted: {selectedOpportunity.posted || "Not specified"}
-            </p>
-
-            <p>
-              Experience: {selectedOpportunity.experienceYears || "Not specified"}
+              Experience:{" "}
+              {selectedOpportunity.experienceYears || "Not specified"}
             </p>
 
             <h3>Job Description</h3>
@@ -1479,7 +1464,9 @@ function App() {
                 </div>
 
                 <div className="profile-detail">
-                  <span>Resume / Experience Summary (Used by AI Copilot)</span>
+                  <span>
+                    Resume / Experience Summary (Used by AI Copilot)
+                  </span>
                   <strong>{user?.resumeText || "Not set yet"}</strong>
                 </div>
 
@@ -1515,10 +1502,7 @@ function App() {
                 </div>
               </>
             ) : (
-              <form
-                onSubmit={handleUpdateProfile}
-                className="application-form"
-              >
+              <form onSubmit={handleUpdateProfile} className="application-form">
                 <h2>Edit Career Profile</h2>
 
                 <input
@@ -1739,11 +1723,7 @@ function App() {
                 aiModal.mode === "cover-letter" &&
                 typeof aiModal.result === "string" && (
                   <div className="ai-letter-view">
-                    <textarea
-                      readOnly
-                      value={aiModal.result}
-                      rows={12}
-                    />
+                    <textarea readOnly value={aiModal.result} rows={12} />
                     <button
                       type="button"
                       onClick={() => copyToClipboard(aiModal.result)}
@@ -1809,7 +1789,9 @@ function ApplicationCard({
 
         <div className="status-row">
           <span
-            className={`status-badge status-${application.status.toLowerCase()}`}
+            className={`status-badge status-${application.status
+              .toLowerCase()
+              .replace(/\s+/g, "-")}`}
           >
             {application.status}
           </span>
@@ -1822,9 +1804,13 @@ function ApplicationCard({
               onChange={(e) => onStatusChange(application._id, e.target.value)}
             >
               <option value="Applied">Applied</option>
+              <option value="Under Review">Under Review</option>
+              <option value="Shortlisted">Shortlisted</option>
+              <option value="Interview Scheduled">Interview Scheduled</option>
               <option value="Interview">Interview</option>
               <option value="Selected">Selected</option>
               <option value="Rejected">Rejected</option>
+              <option value="Withdrawn">Withdrawn</option>
             </select>
           )}
         </div>
