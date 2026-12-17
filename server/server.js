@@ -35,7 +35,11 @@ app.use(
   })
 );
 
+// Parse incoming JSON request bodies (MUST be before routes)
+app.use(express.json());
+
 // API Routes
+app.use("/api/auth", authRoutes);
 app.use("/api/internships", internshipRoutes);
 app.use("/api/applications", applicationRoutes);
 app.use("/api/opportunities", opportunityRoutes);
