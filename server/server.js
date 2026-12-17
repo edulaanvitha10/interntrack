@@ -14,18 +14,26 @@ dotenv.config();
 const app = express();
 
 // Middleware
-const allowedOrigins = process.env.CLIENT_URL
-  ? process.env.CLIENT_URL.split(",").map((origin) => origin.trim())
-  : "*";
+const allowedOrigins = [
+  "http://localhost:5173",
+  "https://interntrack-puce.vercel.app",
+  process.env.CLIENT_URL
+].filter(Boolean);
 
 app.use(
   cors({
-    origin: allowedOrigins,
-    credentials: true
+    origin: function (origin, callback) {
+      // Allow requests with no origin (like Postman/curl) or allowed origins
+      if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ""))) {
+        return callback(null, true);
+      }
+      return callback(new Error("Not allowed by CORS"));
+    },
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"]
   })
 );
-app.use(express.json());
-app.use("/api/auth", authRoutes);
 
 // API Routes
 app.use("/api/internships", internshipRoutes);
