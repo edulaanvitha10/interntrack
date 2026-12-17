@@ -37,7 +37,7 @@ const corsOptions = {
 
 // Middleware (MUST be before routes)
 app.use(cors(corsOptions));
-app.options("*", cors(corsOptions));
+app.options(/.*/, cors(corsOptions));
 
 // Parse incoming JSON request bodies
 app.use(express.json());
