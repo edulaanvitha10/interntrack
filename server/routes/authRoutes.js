@@ -4,7 +4,6 @@ import bcrypt from "bcryptjs";
 import User from "../models/User.js";
 import authMiddleware from "../middleware/authMiddleware.js";
 import crypto from "crypto";
-import nodemailer from "nodemailer";
 
 const router = express.Router();
 
@@ -257,7 +256,8 @@ router.put("/change-password", authMiddleware, async (req, res) => {
     });
   }
 });
-// FORGOT PASSWORD - SEND RESET LINK
+
+// FORGOT PASSWORD - SEND RESET LINK (via Resend HTTPS API)
 router.post("/forgot-password", async (req, res) => {
   try {
     const email = req.body.email?.trim().toLowerCase();
@@ -289,28 +289,36 @@ router.post("/forgot-password", async (req, res) => {
     const clientUrl = (process.env.CLIENT_URL || "https://interntrack-puce.vercel.app").replace(/\/$/, "");
     const resetUrl = `${clientUrl}/?resetToken=${rawToken}`;
 
-    const transporter = nodemailer.createTransport({
-      service: "gmail",
-      auth: {
-        user: process.env.EMAIL_USER,
-        pass: process.env.EMAIL_PASS
-      }
+    if (!process.env.RESEND_API_KEY) {
+      throw new Error("RESEND_API_KEY is not configured in environment variables");
+    }
+
+    const emailRes = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        from: "InternTrack <onboarding@resend.dev>",
+        to: user.email,
+        subject: "InternTrack - Reset Your Password",
+        html: `
+          <div style="font-family: Arial, sans-serif; line-height: 1.6;">
+            <h2>Password Reset Request</h2>
+            <p>Hi ${user.name},</p>
+            <p>Click the link below to reset your InternTrack password (valid for 15 minutes):</p>
+            <p><a href="${resetUrl}" style="color: #6366f1; font-weight: bold;">Reset Password</a></p>
+            <p>If you didn't request this, you can safely ignore this email.</p>
+          </div>
+        `
+      })
     });
 
-    await transporter.sendMail({
-      from: `"InternTrack" <${process.env.EMAIL_USER}>`,
-      to: user.email,
-      subject: "InternTrack - Reset Your Password",
-      html: `
-        <div style="font-family: Arial, sans-serif; line-height: 1.6;">
-          <h2>Password Reset Request</h2>
-          <p>Hi ${user.name},</p>
-          <p>Click the link below to reset your InternTrack password (valid for 15 minutes):</p>
-          <p><a href="${resetUrl}" style="color: #6366f1; font-weight: bold;">Reset Password</a></p>
-          <p>If you didn't request this, you can safely ignore this email.</p>
-        </div>
-      `
-    });
+    if (!emailRes.ok) {
+      const errData = await emailRes.json().catch(() => ({}));
+      throw new Error(errData.message || `Resend API error (${emailRes.status})`);
+    }
 
     res.status(200).json({
       success: true,
@@ -371,4 +379,5 @@ router.post("/reset-password/:token", async (req, res) => {
     });
   }
 });
+
 export default router;
