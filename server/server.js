@@ -13,29 +13,33 @@ dotenv.config();
 
 const app = express();
 
-// Middleware
+// Normalize origins (strip any trailing slashes)
 const allowedOrigins = [
   "http://localhost:5173",
   "https://interntrack-puce.vercel.app",
   process.env.CLIENT_URL
-].filter(Boolean);
+]
+  .filter(Boolean)
+  .map((url) => url.replace(/\/$/, ""));
 
-app.use(
-  cors({
-    origin: function (origin, callback) {
-      // Allow requests with no origin (like Postman/curl) or allowed origins
-      if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ""))) {
-        return callback(null, true);
-      }
-      return callback(new Error("Not allowed by CORS"));
-    },
-    credentials: true,
-    methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"]
-  })
-);
+const corsOptions = {
+  origin: function (origin, callback) {
+    // Allow requests with no origin (Postman/curl) or allowed origins
+    if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ""))) {
+      return callback(null, true);
+    }
+    return callback(new Error("Not allowed by CORS"));
+  },
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"]
+};
 
-// Parse incoming JSON request bodies (MUST be before routes)
+// Middleware (MUST be before routes)
+app.use(cors(corsOptions));
+app.options("*", cors(corsOptions));
+
+// Parse incoming JSON request bodies
 app.use(express.json());
 
 // API Routes
