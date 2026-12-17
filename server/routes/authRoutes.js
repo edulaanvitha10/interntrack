@@ -3,6 +3,8 @@ import express from "express";
 import bcrypt from "bcryptjs";
 import User from "../models/User.js";
 import authMiddleware from "../middleware/authMiddleware.js";
+import crypto from "crypto";
+import nodemailer from "nodemailer";
 
 const router = express.Router();
 
@@ -255,5 +257,118 @@ router.put("/change-password", authMiddleware, async (req, res) => {
     });
   }
 });
+// FORGOT PASSWORD - SEND RESET LINK
+router.post("/forgot-password", async (req, res) => {
+  try {
+    const email = req.body.email?.trim().toLowerCase();
 
+    if (!email) {
+      return res.status(400).json({
+        success: false,
+        message: "Email is required"
+      });
+    }
+
+    const user = await User.findOne({ email });
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "No account found with that email"
+      });
+    }
+
+    // Generate raw token to email, store hashed version in DB
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    const hashedToken = crypto.createHash("sha256").update(rawToken).digest("hex");
+
+    user.resetPasswordToken = hashedToken;
+    user.resetPasswordExpires = Date.now() + 15 * 60 * 1000; // 15 minutes
+    await user.save();
+
+    const clientUrl = (process.env.CLIENT_URL || "https://interntrack-puce.vercel.app").replace(/\/$/, "");
+    const resetUrl = `${clientUrl}/?resetToken=${rawToken}`;
+
+    const transporter = nodemailer.createTransport({
+      service: "gmail",
+      auth: {
+        user: process.env.EMAIL_USER,
+        pass: process.env.EMAIL_PASS
+      }
+    });
+
+    await transporter.sendMail({
+      from: `"InternTrack" <${process.env.EMAIL_USER}>`,
+      to: user.email,
+      subject: "InternTrack - Reset Your Password",
+      html: `
+        <div style="font-family: Arial, sans-serif; line-height: 1.6;">
+          <h2>Password Reset Request</h2>
+          <p>Hi ${user.name},</p>
+          <p>Click the link below to reset your InternTrack password (valid for 15 minutes):</p>
+          <p><a href="${resetUrl}" style="color: #6366f1; font-weight: bold;">Reset Password</a></p>
+          <p>If you didn't request this, you can safely ignore this email.</p>
+        </div>
+      `
+    });
+
+    res.status(200).json({
+      success: true,
+      message: "Password reset link sent to your email"
+    });
+  } catch (error) {
+    console.error("Forgot password error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to send reset email"
+    });
+  }
+});
+
+// RESET PASSWORD USING TOKEN
+router.post("/reset-password/:token", async (req, res) => {
+  try {
+    const { newPassword } = req.body;
+
+    if (!newPassword || newPassword.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 8 characters"
+      });
+    }
+
+    const hashedToken = crypto
+      .createHash("sha256")
+      .update(req.params.token)
+      .digest("hex");
+
+    const user = await User.findOne({
+      resetPasswordToken: hashedToken,
+      resetPasswordExpires: { $gt: Date.now() }
+    });
+
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        message: "Reset link is invalid or has expired"
+      });
+    }
+
+    user.password = await bcrypt.hash(newPassword, 10);
+    user.resetPasswordToken = null;
+    user.resetPasswordExpires = null;
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: "Password reset successful! You can now log in."
+    });
+  } catch (error) {
+    console.error("Reset password error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to reset password"
+    });
+  }
+});
 export default router;
